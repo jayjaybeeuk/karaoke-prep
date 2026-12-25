@@ -2,6 +2,7 @@
 
 import logging
 from pathlib import Path
+from mutagen import MutagenError
 from mutagen.easyid3 import EasyID3
 
 logger = logging.getLogger(__name__)
@@ -23,7 +24,7 @@ def extract_metadata(mp3_path: Path) -> dict:
             meta["title"] = tags["title"][0]
         if "album" in tags:
             meta["album"] = tags["album"][0]
-    except Exception as e:
+    except (MutagenError, IOError) as e:
         logger.warning(f"Could not read tags from {mp3_path.name}: {e}")
 
     return meta
