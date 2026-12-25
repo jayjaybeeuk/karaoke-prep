@@ -111,7 +111,9 @@ def main():
     # place once complete, so abandoning one is safe.
     threading.Thread(target=process_queue, args=(songs,), daemon=True).start()
 
-    stop.wait()
+    # Wait in short steps: on Windows, Ctrl+C can't interrupt a wait that has no timeout
+    while not stop.wait(1):
+        pass
     logger.info("Shutting down")
     observer.stop()
     observer.join()

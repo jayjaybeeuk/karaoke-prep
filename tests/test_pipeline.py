@@ -296,11 +296,14 @@ def ffmpeg_can_render() -> bool:
 @pytest.mark.skipif(not ffmpeg_can_render(), reason="needs an ffmpeg built with libass")
 @pytest.mark.parametrize("lyrics", ["", "[00:01.00]Hello"])
 def test_video_is_as_long_as_the_audio(tmp_path, lyrics):
-    audio = tmp_path / "it's [a]: test.wav"
+    # Awkward characters for the filtergraph. Windows doesn't allow colons in filenames, but
+    # its absolute paths have one after the drive letter anyway.
+    name = "it's [a], test" if os.name == "nt" else "it's [a], test: 1"
+    audio = tmp_path / f"{name}.wav"
     with wave.open(str(audio), "wb") as wav:
         wav.setparams((1, 2, 8000, 0, "NONE", ""))
         wav.writeframes(bytes(2 * 8000 * 5))
-    lrc = tmp_path / "it's [a], test: lyrics.lrc"
+    lrc = tmp_path / f"{name}.lrc"
     lrc.write_text(lyrics)
     video = tmp_path / "out.mp4"
 
