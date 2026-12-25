@@ -72,7 +72,7 @@ jobs:
             # The background is black, so anything bright in the frame is the lyrics
             brightest=$(ffmpeg -v error -ss 3 -i "$video" -frames:v 1 \
               -vf signalstats,metadata=print:key=lavfi.signalstats.YMAX:file=- -f null - \
-              | sed -n "s/.*YMAX=//p")
+              | sed -n "s/.*YMAX=//p" | head -n 1)
             echo "Brightest pixel: $brightest"
             test "$brightest" -gt 200
 
