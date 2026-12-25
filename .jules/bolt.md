@@ -63,7 +63,7 @@
 
 ## 2025-02-18 - String Formatting (f-string vs C-style)
 **Learning:** In Python, C-style `%` string formatting (e.g., `"%d:%02d:%05.2f" % (h, m, sec)`) can be faster than f-strings when dealing with specific float/int conversions by bypassing Python `int()` overhead.
-**Action:** Use C-style string formatting when converting numeric types in performance-critical sections (e.g., building subtitle timestamps).
+**Action:** Prefer C-style string formatting when speed is critical and formatting involves basic numeric conversions (e.g., building subtitle timestamps).
 
 ## 2025-02-18 - Caching logic vs Original Filenames
 **Learning:** Tying cache retrieval strict logic to the original source file name (e.g. `mp3_path.stem`) inside a stable identifier cache directory defeats the purpose of the cache if the input source filename changes. If metadata matches but filename differs, the expensive process would re-run and save to a new subdirectory.
