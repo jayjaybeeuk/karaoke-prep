@@ -85,6 +85,14 @@
 **Learning:** Performing expensive file system operations (like `Path.glob()`) in the main thread blocks concurrent operations from starting. Furthermore, always preferring `glob` over a direct `exists()` check introduces unnecessary overhead on cache hits when the file path hasn't changed.
 **Action:** Delay cache hit resolution (e.g. `glob`) inside background threads so it runs concurrently with other I/O. Prioritize fast, direct `.exists()` checks before falling back to expensive wildcard searches.
 
-## 2026-10-28 - Redundant I/O stats for glob results
-**Learning:** Files yielded by `Path.glob()` inherently exist on the filesystem. Calling `.exists()` on them again creates redundant, blocking I/O calls which is particularly expensive in environments with volume mounts (e.g., Docker).
-**Action:** Avoid calling `.exists()` on file paths returned by `Path.glob()`. Treat truthy glob results as valid existing files.
+## 2026-10-30 - Redundant Path.exists() after glob
+**Learning:** Files yielded by `Path.glob()` inherently exist on the filesystem. Checking `.exists()` on them again (or when already checked for existence) introduces redundant, blocking I/O calls, which is particularly expensive in Dockerized environments with volume mounts.
+**Action:** Avoid calling `.exists()` on file paths returned by `Path.glob()` or that have already passed an existence check; treat truthy glob results as valid existing files.
+
+## 2026-10-31 - Redundant float conversions in timestamp parsing loops
+**Learning:** In tight loops that parse timestamp strings (like converting regex match groups for minutes and seconds), it is much faster to perform integer math directly on the string components rather than converting the entire value to a total float (seconds) and then reconverting it back into hours, minutes, and seconds using another function.
+**Action:** When calculating formatted timestamps from string representations of minutes/seconds in loops, compute the values directly using integer/float parsing on the specific groups to avoid the overhead of a full conversion to a float timestamp and back.
+
+## 2026-11-09 - Avoid redundant math in loops
+**Learning:** Calculating values like floating-point timestamps inside a tight loop is wasteful if the value is only used once after the loop finishes.
+**Action:** Track the raw components (like minutes and seconds) during the loop and compute the final combined value only once after the loop completes.
