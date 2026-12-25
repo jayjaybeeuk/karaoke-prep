@@ -1,0 +1,111 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python-version: ["3.12", "3.14"]
+        include:
+          - os: windows-latest
+            python-version: "3.14"
+          - os: macos-latest
+            python-version: "3.14"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install FFmpeg (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Install FFmpeg (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg -y --no-progress
+      - name: Install FFmpeg (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install ffmpeg-full
+          echo "$(brew --prefix ffmpeg-full)/bin" >> "$GITHUB_PATH"
+      - name: Install dependencies
+        # The CPU build of torch saves downloading several GB of CUDA libraries
+        run: pip install -r requirements-dev.txt --extra-index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pytest
+      - name: Render a real song
+        env:
+          MEDIA_DIR: media
+          CACHE_DIR: cache
+          PYTHONPATH: src
+        run: |
+          ffmpeg -v error -f lavfi -i sine=440:d=10 -metadata artist=Test -metadata title=Tone song.mp3
+          echo '[00:01.00]Hello' > song.lrc
+          python -c "import pathlib, pipeline; pipeline.check_environment(); pipeline.process_song(pathlib.Path('song.mp3'))"
+          test -f "media/Test - Tone.mp4"
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: docker compose build
+      - name: Create a test song
+        run: |
+          docker compose run --rm karaoke-prep ffmpeg -v error -f lavfi -i sine=440:d=10 \
+            -metadata artist=米津玄師 -metadata title=感電 /incoming/song.mp3
+          echo '[00:01.00]こんにちは' | sudo tee incoming/song.lrc
+      - name: Render it
+        run: |
+          docker compose up -d
+          video="media/米津玄師 - 感電.mp4"
+          for _ in $(seq 120); do
+            [ -f "$video" ] && break
+            if docker compose logs | grep -q ERROR; then break; fi
+            sleep 5
+          done
+          docker compose logs
+          test -f "$video"
+      - name: Check the video
+        run: |
+          docker compose exec -T karaoke-prep sh -euc '
+            video="/media/米津玄師 - 感電.mp4"
+            duration=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$video")
+            echo "Duration: $duration"
+            case "$duration" in 10.*) ;; *) exit 1 ;; esac
+
+            # The background is black, so anything bright in the frame is the lyrics
+            brightest=$(ffmpeg -v error -ss 3 -i "$video" -frames:v 1 \
+              -vf signalstats,metadata=print:key=lavfi.signalstats.YMAX:file=- -f null - \
+              | sed -n "s/.*YMAX=//p" | head -n 1)
+            echo "Brightest pixel: $brightest"
+            test "$brightest" -gt 200
+
+            fc-list :lang=ja | grep -q .
+          '
+      - name: Check that it stops cleanly
+        run: |
+          docker compose stop
+          test "$(docker inspect -f '{{.State.ExitCode}}' "$(docker compose ps -aq karaoke-prep)")" = 0

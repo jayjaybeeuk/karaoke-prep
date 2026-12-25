@@ -18,12 +18,11 @@ def extract_metadata(mp3_path: Path) -> dict:
         # bitrate, etc., which is relatively slow.
         # EasyID3 only loads the ID3 tags, providing a measurable speedup for metadata extraction.
         tags = EasyID3(str(mp3_path))
-        if "artist" in tags:
-            meta["artist"] = tags["artist"][0]
-        if "title" in tags:
-            meta["title"] = tags["title"][0]
-        if "album" in tags:
-            meta["album"] = tags["album"][0]
+        for key in ("artist", "title", "album"):
+            # Tags can be present but blank; keep the default in that case.
+            value = next((v.strip() for v in tags.get(key, []) if v.strip()), None)
+            if value:
+                meta[key] = value
     except (MutagenError, IOError) as e:
         logger.warning(f"Could not read tags from {mp3_path.name}: {e}")
 

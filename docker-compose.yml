@@ -1,6 +1,9 @@
 services:
+  # Placeholder: set this to a real Karaoke Mugen image, then start it with
+  # `docker compose --profile karaoke-mugen up`
   karaoke-mugen:
     image: karaoke-mugen-or-desktop-wrapper
+    profiles: ["karaoke-mugen"]
     volumes:
       - ./karaoke-data:/data
       - ./media:/media
@@ -9,6 +12,8 @@ services:
 
   karaoke-prep:
     build: .
+    # Demucs depends on sphn, which has no prebuilt Linux ARM wheels
+    platform: linux/amd64
     volumes:
       - ./incoming:/incoming
       - ./media:/media
@@ -17,3 +22,5 @@ services:
       - LYRICS_PROVIDER=lrclib
       - STEM_ENGINE=demucs
       - GPU=false
+      # Keep the downloaded Demucs model when the container is recreated
+      - HF_HOME=/cache/huggingface

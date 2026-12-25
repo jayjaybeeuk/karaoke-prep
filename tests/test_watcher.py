@@ -1,0 +1,68 @@
+import os
+import queue
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+from watchdog.events import DirCreatedEvent, FileCreatedEvent, FileMovedEvent
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../src")))
+
+import watcher  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    "event, expected",
+    [
+        (FileCreatedEvent("/in/song.MP3"), "/in/song.MP3"),
+        (FileMovedEvent("/in/song.mp3.crdownload", "/in/song.mp3"), "/in/song.mp3"),
+        (FileCreatedEvent("/in/song.lrc"), None),
+        (FileCreatedEvent("/in/._song.mp3"), None),
+        (DirCreatedEvent("/in/album.mp3"), None),
+    ],
+)
+def test_handler_queues_mp3s(event, expected):
+    songs = queue.Queue()
+    watcher.MP3Handler(songs).dispatch(event)
+    assert [str(p) for p in songs.queue] == ([str(Path(expected))] if expected else [])
+
+
+def test_waits_for_copy_to_finish(tmp_path):
+    song = tmp_path / "song.mp3"
+    song.touch()
+
+    def copy():
+        with song.open("ab", buffering=0) as f:
+            for _ in range(10):
+                f.write(b"x" * 100)
+                time.sleep(0.05)
+
+    copier = threading.Thread(target=copy)
+    copier.start()
+    watcher.wait_until_settled(song, settle_seconds=0.3)
+    size = song.stat().st_size
+    copier.join()
+    assert size == 1000
+
+
+def test_one_bad_song_does_not_stop_the_queue(tmp_path, monkeypatch):
+    processed = []
+
+    def process(path):
+        if path.name == "bad.mp3":
+            raise ValueError("boom")
+        processed.append(path.name)
+
+    monkeypatch.setattr(watcher, "process_song", process)
+    monkeypatch.setattr(watcher, "wait_until_settled", lambda path: path.stat())
+    songs = queue.Queue()
+    for name in ("bad.mp3", "missing.mp3", "good.mp3"):
+        if name != "missing.mp3":
+            (tmp_path / name).touch()
+        songs.put(tmp_path / name)
+
+    threading.Thread(target=watcher.process_queue, args=(songs,), daemon=True).start()
+    songs.join()
+    assert processed == ["good.mp3"]
