@@ -18,6 +18,16 @@ LRC_PATTERN = re.compile(r"\[(\d+):(\d+\.\d+)\](.*)")
 # overhead during each function call.
 SANITIZE_PATTERN = re.compile(r"[^a-zA-Z0-9_\- ]")
 
+ASS_HEADER = (
+    "[Script Info]\nScriptType: v4.00+\nPlayResX: 1920\nPlayResY: 1080\n\n"
+    "[V4+ Styles]\nFormat: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,"
+    "OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,"
+    "Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding\n"
+    "Style: Default,Arial,64,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,"
+    "-1,0,0,0,100,100,0,0,1,3,1,2,50,50,50,1\n\n"
+    "[Events]\nFormat: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text"
+)
+
 
 def process_song(mp3_path: Path) -> Path:
     """Full pipeline: MP3 → karaoke video."""
@@ -47,15 +57,6 @@ def process_song(mp3_path: Path) -> Path:
     # and CPU (vocal separation) operations concurrently, reducing overall pipeline latency.
     lrc_path = song_cache / "lyrics.lrc"
 
-    if STEM_ENGINE == "demucs":
-        # ⚡ Bolt Optimization: Use glob to check if ANY instrumental exists for this track's
-        # metadata, ignoring the original filename. This prevents re-running Demucs if renamed.
-        cached = next(song_cache.glob("htdemucs/*/no_vocals.wav"), None)
-        expected_instrumental = cached or song_cache / "htdemucs" / mp3_path.stem / "no_vocals.wav"
-    else:
-        cached = next(song_cache.glob("*/accompaniment.wav"), None)
-        expected_instrumental = cached or song_cache / mp3_path.stem / "accompaniment.wav"
-
     def fetch_lyrics_task():
         if lrc_path.exists():
             print(f"[pipeline] Using cached lyrics: {lrc_path}")
@@ -69,11 +70,33 @@ def process_song(mp3_path: Path) -> Path:
                 lrc_path.write_text("", encoding="utf-8")
 
     def separate_vocals_task():
-        if expected_instrumental.exists():
-            print(f"[pipeline] Using cached instrumental: {expected_instrumental}")
-            return expected_instrumental
+        # ⚡ Bolt Optimization: Delay cache hit resolution (glob) inside the background thread.
+        # This prevents the slow glob search from blocking the main thread while the lyrics fetch
+        # is being dispatched. If the exact cache path isn't found, fallback to glob.
+        if STEM_ENGINE == "demucs":
+            expected = song_cache / "htdemucs" / mp3_path.stem / "no_vocals.wav"
+            if expected.exists():
+                print(f"[pipeline] Using cached instrumental: {expected}")
+                return expected
+
+            cached = next(song_cache.glob("htdemucs/*/no_vocals.wav"), None)
+            if cached:
+                # ⚡ Bolt Opt: File found via glob inherently exists. Avoid redundant checks.
+                print(f"[pipeline] Using cached instrumental: {cached}")
+                return cached
         else:
-            return separate_vocals(mp3_path, song_cache)
+            expected = song_cache / mp3_path.stem / "accompaniment.wav"
+            if expected.exists():
+                print(f"[pipeline] Using cached instrumental: {expected}")
+                return expected
+
+            cached = next(song_cache.glob("*/accompaniment.wav"), None)
+            if cached:
+                # ⚡ Bolt Opt: File found via glob inherently exists. Avoid redundant checks.
+                print(f"[pipeline] Using cached instrumental: {cached}")
+                return cached
+
+        return separate_vocals(mp3_path, song_cache)
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
         future_lyrics = executor.submit(fetch_lyrics_task)
@@ -137,20 +160,18 @@ def separate_vocals(mp3_path: Path, output_dir: Path) -> Path:
 
 def _escape_ffmpeg_path(path: str) -> str:
     """Escape file path for FFmpeg filtergraph syntax."""
-    # First level escaping (for the filter option value)
-    s = path.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
-
-    # Second level escaping (for the filtergraph description)
-    # ⚡ Bolt Optimization: Use chained `.replace()` calls instead of compiled regex with re.sub()
-    # because it is measurably faster in Python for escaping multiple characters.
+    # ⚡ Bolt Optimization: Combine first and second level escaping into a single pass to avoid
+    # redundant string allocations and iterations. Use chained `.replace()` calls because
+    # it is measurably faster in Python for escaping multiple characters.
     return (
-        s.replace("\\", "\\\\")
+        path.replace("\\", "\\\\\\\\")
+        .replace(":", "\\\\:")
+        .replace("'", "\\\\\\'")
         .replace(",", "\\,")
         .replace(";", "\\;")
         .replace("[", "\\[")
         .replace("]", "\\]")
         .replace("=", "\\=")
-        .replace("'", "\\'")
     )
 
 
@@ -217,43 +238,43 @@ def lrc_to_ass(content: str, ass_path: Path):
     # list allocations for timestamps and texts.
     events = []
 
-    prev_ts = None
     prev_ts_ass = None
     prev_text = None
+    last_min_int = 0
+    last_sec_float = 0.0
 
     for m in LRC_PATTERN.finditer(content):
         minutes, seconds, text = m.groups()
         text = text.strip()
-        ts = int(minutes) * 60 + float(seconds)
 
-        # ⚡ Bolt Optimization: Cache the formatted timestamp to avoid recalculating
-        # _seconds_to_ass for the same timestamp in the next iteration.
-        ts_ass = _seconds_to_ass(ts)
+        # ⚡ Bolt Optimization: Compute integer math directly on integer string components
+        # rather than converting to a total float (seconds) and back to hours/minutes/seconds.
+        # This avoids redundant floating-point conversions in tight loops.
+        min_int = int(minutes)
+        sec_float = float(seconds)
+
+        h, m_val = divmod(min_int, 60)
+        ts_ass = "%d:%02d:%05.2f" % (h, m_val, sec_float)
 
         if prev_ts_ass is not None and prev_text:
             events.append(f"Dialogue: 0,{prev_ts_ass},{ts_ass},Default,,0,0,0,,{prev_text}")
 
-        prev_ts = ts
         prev_ts_ass = ts_ass
         prev_text = text
+        last_min_int = min_int
+        last_sec_float = sec_float
 
     # Add the final event
     if prev_ts_ass is not None and prev_text:
-        end_ass = _seconds_to_ass(prev_ts + 5.0)
+        # ⚡ Bolt Optimization: Calculate the total float timestamp only once at the end
+        # instead of on every iteration since it's only needed for the final event.
+        last_ts = last_min_int * 60 + last_sec_float
+        end_ass = _seconds_to_ass(last_ts + 5.0)
         events.append(f"Dialogue: 0,{prev_ts_ass},{end_ass},Default,,0,0,0,,{prev_text}")
 
-    ass_header = (
-        "[Script Info]\nScriptType: v4.00+\nPlayResX: 1920\nPlayResY: 1080\n\n"
-        "[V4+ Styles]\nFormat: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,"
-        "OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,"
-        "Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding\n"
-        "Style: Default,Arial,64,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,"
-        "-1,0,0,0,100,100,0,0,1,3,1,2,50,50,50,1\n\n"
-        "[Events]\nFormat: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text"
-    )
     # ⚡ Bolt Optimization: Unpack elements into a single list for join().
     # String concatenation with another string that's been joined is slower.
-    ass_content = "\n".join([ass_header, *events])
+    ass_content = "\n".join([ASS_HEADER, *events])
     ass_path.write_text(ass_content, encoding="utf-8")
 
 
