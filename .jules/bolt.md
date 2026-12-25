@@ -68,3 +68,31 @@
 ## 2025-02-18 - Caching logic vs Original Filenames
 **Learning:** Tying cache retrieval strict logic to the original source file name (e.g. `mp3_path.stem`) inside a stable identifier cache directory defeats the purpose of the cache if the input source filename changes. If metadata matches but filename differs, the expensive process would re-run and save to a new subdirectory.
 **Action:** When searching for cached outputs that are saved in subdirectories tied to original source names, use wildcard matching (like `.glob()`) against the stable metadata-based directory to improve the cache hit rate and avoid redundant work.
+
+## 2023-11-20 - Redundant disk I/O and duplicate string allocation
+**Learning:** In pipelines, reading the same file twice (e.g., checking content length before processing, and then reading again inside a processing function) introduces redundant file system I/O overhead. Additionally, parsing strings into intermediate lists (like `timestamps` and `texts`) when generating subtitles uses unnecessary memory and requires multiple passes.
+**Action:** Use a `try/except FileNotFoundError` block to read the file once, capturing the content string. Pass this string directly to helper functions, and refactor text processing to construct output events in a single O(N) pass, avoiding intermediate list allocations.
+
+## 2025-02-18 - Caching formatted string calculations in continuous loops
+**Learning:** In continuous processing loops (e.g. converting a series of LRC timestamps into subtitle intervals where each line forms the start time and the next line's start forms the end time), calculating complex formatting functions (like `_seconds_to_ass`) on both the current and previous timestamps causes redundant work because the "current" timestamp becomes the "previous" timestamp in the next iteration.
+**Action:** When a calculation is needed on variables across consecutive loop iterations, cache the result of the calculation in a variable (e.g. `prev_ts_ass = ts_ass`) and reuse it in the next iteration instead of recalculating it.
+
+## 2025-02-18 - Single-pass multi-level string escaping
+**Learning:** When performing multi-level string escaping (e.g. for FFmpeg filtergraphs where some characters need `\\` and others need `\\\\`), applying them sequentially as separate passes creates intermediate string objects and iterates over the string multiple times unnecessarily.
+**Action:** Pre-calculate the final escaped string for characters that undergo multiple levels of escaping, and combine all replacements into a single chained `.replace()` pass. This avoids intermediate string allocations and significantly improves escaping performance (e.g., ~25% speedup).
+
+## 2026-10-28 - Deferring expensive file system operations
+**Learning:** Performing expensive file system operations (like `Path.glob()`) in the main thread blocks concurrent operations from starting. Furthermore, always preferring `glob` over a direct `exists()` check introduces unnecessary overhead on cache hits when the file path hasn't changed.
+**Action:** Delay cache hit resolution (e.g. `glob`) inside background threads so it runs concurrently with other I/O. Prioritize fast, direct `.exists()` checks before falling back to expensive wildcard searches.
+
+## 2026-10-30 - Redundant Path.exists() after glob
+**Learning:** Checking `.exists()` on a file object immediately after it was yielded by `Path.glob()` (or when it was already checked for existence) introduces redundant, blocking I/O calls to the filesystem. This is particularly expensive in Dockerized environments with volume mounts.
+**Action:** When a file path is yielded by `.glob()` or has already passed an existence check, do not check its existence again. Trust the prior operation and return it directly.
+
+## 2026-10-31 - Redundant float conversions in timestamp parsing loops
+**Learning:** In tight loops that parse timestamp strings (like converting regex match groups for minutes and seconds), it is much faster to perform integer math directly on the string components rather than converting the entire value to a total float (seconds) and then reconverting it back into hours, minutes, and seconds using another function.
+**Action:** When calculating formatted timestamps from string representations of minutes/seconds in loops, compute the values directly using integer/float parsing on the specific groups to avoid the overhead of a full conversion to a float timestamp and back.
+
+## 2026-11-09 - Avoid redundant math in loops
+**Learning:** Calculating values like floating-point timestamps inside a tight loop is wasteful if the value is only used once after the loop finishes.
+**Action:** Track the raw components (like minutes and seconds) during the loop and compute the final combined value only once after the loop completes.
