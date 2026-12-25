@@ -232,8 +232,11 @@ def generate_video(audio_path: Path, lrc_path: Path, output_path: Path):
     subprocess.run(cmd, check=True)
 
 
-def lrc_to_ass(content: str, ass_path: Path):
+def lrc_to_ass(content: str | Path, ass_path: Path):
     """Convert LRC lyrics to ASS subtitle format."""
+    if isinstance(content, Path):
+        content = content.read_text(encoding="utf-8")
+
     # ⚡ Bolt Optimization: Process in a single O(N) pass to avoid intermediate
     # list allocations for timestamps and texts.
     events = []
@@ -245,7 +248,8 @@ def lrc_to_ass(content: str, ass_path: Path):
 
     for m in LRC_PATTERN.finditer(content):
         minutes, seconds, text = m.groups()
-        text = text.strip()
+        # Sanitize text to prevent ASS subtitle tag injection
+        text = text.strip().replace("{", "").replace("}", "")
 
         # ⚡ Bolt Optimization: Compute integer math directly on integer string components
         # rather than converting to a total float (seconds) and back to hours/minutes/seconds.
