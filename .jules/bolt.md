@@ -97,6 +97,6 @@
 **Learning:** Fast-pathing `divmod()` for common constraints (e.g., checking `if val < 60` before calculating `divmod(val, 60)`) avoids C/Python function call overhead in tight loops and measurably speeds up execution.
 **Action:** Always add a fast-path check before calling `divmod()` when the value is frequently below the divisor.
 
-## 2026-11-01 - Redundant float computations in loops
-**Learning:** Calculating total seconds floats (or other derived mathematical computations) on every iteration of a tight loop when the value is only used in a final step outside the loop is redundant and slows down execution.
-**Action:** Move calculations that are only needed for the final iteration out of the loop to save processing time.
+## 2026-11-09 - Avoid redundant math in loops
+**Learning:** Calculating values like floating-point timestamps inside a tight loop is wasteful if the value is only used once after the loop finishes.
+**Action:** Track the raw components (like minutes and seconds) during the loop and compute the final combined value only once after the loop completes.

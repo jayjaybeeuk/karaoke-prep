@@ -81,7 +81,7 @@ def process_song(mp3_path: Path) -> Path:
 
             cached = next(song_cache.glob("htdemucs/*/no_vocals.wav"), None)
             if cached:
-                # ⚡ Bolt Optimization: File found via glob inherently exists. Avoid redundant .exists() checks.
+                # ⚡ Bolt Opt: File found via glob inherently exists. Avoid redundant checks.
                 print(f"[pipeline] Using cached instrumental: {cached}")
                 return cached
         else:
@@ -92,7 +92,7 @@ def process_song(mp3_path: Path) -> Path:
 
             cached = next(song_cache.glob("*/accompaniment.wav"), None)
             if cached:
-                # ⚡ Bolt Optimization: File found via glob inherently exists. Avoid redundant .exists() checks.
+                # ⚡ Bolt Opt: File found via glob inherently exists. Avoid redundant checks.
                 print(f"[pipeline] Using cached instrumental: {cached}")
                 return cached
 
