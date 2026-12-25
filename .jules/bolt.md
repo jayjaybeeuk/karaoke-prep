@@ -86,8 +86,8 @@
 **Action:** Delay cache hit resolution (e.g. `glob`) inside background threads so it runs concurrently with other I/O. Prioritize fast, direct `.exists()` checks before falling back to expensive wildcard searches.
 
 ## 2026-10-30 - Redundant Path.exists() after glob
-**Learning:** Checking `.exists()` on a file object immediately after it was yielded by `Path.glob()` (or when it was already checked for existence) introduces redundant, blocking I/O calls to the filesystem. This is particularly expensive in Dockerized environments with volume mounts.
-**Action:** When a file path is yielded by `.glob()` or has already passed an existence check, do not check its existence again. Trust the prior operation and return it directly.
+**Learning:** Files yielded by `Path.glob()` inherently exist on the filesystem. Checking `.exists()` on them again (or when already checked for existence) introduces redundant, blocking I/O calls, which is particularly expensive in Dockerized environments with volume mounts.
+**Action:** Avoid calling `.exists()` on file paths returned by `Path.glob()` or that have already passed an existence check; treat truthy glob results as valid existing files.
 
 ## 2026-10-31 - Redundant float conversions in timestamp parsing loops
 **Learning:** In tight loops that parse timestamp strings (like converting regex match groups for minutes and seconds), it is much faster to perform integer math directly on the string components rather than converting the entire value to a total float (seconds) and then reconverting it back into hours, minutes, and seconds using another function.
