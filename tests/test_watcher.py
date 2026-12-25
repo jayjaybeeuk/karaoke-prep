@@ -6,7 +6,15 @@ import time
 from pathlib import Path
 
 import pytest
-from watchdog.events import DirCreatedEvent, FileCreatedEvent, FileMovedEvent
+from watchdog.events import (
+    DirCreatedEvent,
+    FileAttribEvent,
+    FileCreatedEvent,
+    FileDeletedEvent,
+    FileModifiedEvent,
+    FileMovedEvent,
+    FileOpenedEvent,
+)
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../src")))
 
@@ -18,6 +26,11 @@ import watcher  # noqa: E402
     [
         (FileCreatedEvent("/in/song.MP3"), "/in/song.MP3"),
         (FileMovedEvent("/in/song.mp3.crdownload", "/in/song.mp3"), "/in/song.mp3"),
+        # On macOS these can be the only events for a new file
+        (FileAttribEvent("/in/song.mp3"), "/in/song.mp3"),
+        (FileModifiedEvent("/in/song.mp3"), "/in/song.mp3"),
+        (FileOpenedEvent("/in/song.mp3"), None),
+        (FileDeletedEvent("/in/song.mp3"), None),
         (FileCreatedEvent("/in/song.lrc"), None),
         (FileCreatedEvent("/in/._song.mp3"), None),
         (DirCreatedEvent("/in/album.mp3"), None),
@@ -66,3 +79,24 @@ def test_one_bad_song_does_not_stop_the_queue(tmp_path, monkeypatch):
     threading.Thread(target=watcher.process_queue, args=(songs,), daemon=True).start()
     songs.join()
     assert processed == ["good.mp3"]
+
+
+def test_repeat_events_do_not_reprocess_a_song_unless_it_changed(tmp_path, monkeypatch):
+    processed = []
+
+    def fail(path):
+        processed.append(path.read_text())
+        raise ValueError("boom")
+
+    monkeypatch.setattr(watcher, "process_song", fail)
+    monkeypatch.setattr(watcher, "wait_until_settled", lambda path: None)
+    song = tmp_path / "song.mp3"
+    songs = queue.Queue()
+    threading.Thread(target=watcher.process_queue, args=(songs,), daemon=True).start()
+
+    for content in ("first", "second one"):
+        song.write_text(content)
+        for _ in range(3):
+            songs.put(song)
+        songs.join()
+    assert processed == ["first", "second one"]

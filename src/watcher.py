@@ -8,7 +8,12 @@ import threading
 import time
 from pathlib import Path
 
-from watchdog.events import FileSystemEventHandler
+from watchdog.events import (
+    EVENT_TYPE_CLOSED_NO_WRITE,
+    EVENT_TYPE_DELETED,
+    EVENT_TYPE_OPENED,
+    FileSystemEventHandler,
+)
 from watchdog.observers import Observer
 
 from pipeline import check_environment, process_song
@@ -16,6 +21,9 @@ from pipeline import check_environment, process_song
 logger = logging.getLogger(__name__)
 
 INCOMING_DIR = os.environ.get("INCOMING_DIR", "/incoming")
+
+# Events that can't mean a song has arrived or changed
+IGNORED_EVENTS = (EVENT_TYPE_DELETED, EVENT_TYPE_OPENED, EVENT_TYPE_CLOSED_NO_WRITE)
 
 # A file is considered fully copied once it hasn't changed for this long.
 SETTLE_SECONDS = 3.0
@@ -27,21 +35,24 @@ class MP3Handler(FileSystemEventHandler):
     def __init__(self, songs: queue.Queue):
         self.songs = songs
 
-    def on_created(self, event):
-        if not event.is_directory:
-            self.enqueue(event.src_path)
-
-    def on_moved(self, event):
-        # Browsers and sync tools download to a temp name, then rename
-        if not event.is_directory:
-            self.enqueue(event.dest_path)
+    def on_any_event(self, event):
+        # Don't rely on "created" events. macOS adds an attribute to files in protected folders
+        # such as Documents, and when that is reported first, watchdog drops the "created" event.
+        # process_queue ignores the repeats this causes.
+        if not event.is_directory and event.event_type not in IGNORED_EVENTS:
+            # Browsers and sync tools download to a temp name, then rename
+            self.enqueue(event.dest_path or event.src_path)
 
     def enqueue(self, path):
         path = Path(os.fsdecode(path))
         # Skip hidden files, such as the "._song.mp3" companions macOS writes to network shares
         if path.suffix.lower() == ".mp3" and not path.name.startswith("."):
-            logger.info("New file detected: %s", path)
             self.songs.put(path)
+
+
+def file_version(path: Path) -> tuple[int, int]:
+    stat = path.stat()
+    return stat.st_size, stat.st_mtime_ns
 
 
 def wait_until_settled(path: Path, settle_seconds: float = SETTLE_SECONDS):
@@ -52,7 +63,7 @@ def wait_until_settled(path: Path, settle_seconds: float = SETTLE_SECONDS):
         # ctime as well, because some copy tools set an old mtime before they finish
         if time.time() - max(stat.st_mtime, stat.st_ctime) > settle_seconds:
             return
-        current = (stat.st_size, stat.st_mtime_ns)
+        current = file_version(path)
         if current == previous:
             return
         previous = current
@@ -61,10 +72,15 @@ def wait_until_settled(path: Path, settle_seconds: float = SETTLE_SECONDS):
 
 def process_queue(songs: queue.Queue):
     """Process queued songs one at a time, forever."""
+    handled: dict[Path, tuple[int, int]] = {}
     while True:
         path = songs.get()
         try:
+            if handled.get(path) == file_version(path):
+                continue
+            logger.info("New file detected: %s", path)
             wait_until_settled(path)
+            handled[path] = file_version(path)
             process_song(path)
         except FileNotFoundError as e:
             if path.exists():
