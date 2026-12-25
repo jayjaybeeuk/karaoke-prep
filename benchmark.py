@@ -23,6 +23,14 @@ def run_benchmark():
         original_extract = pipeline.extract_metadata
         pipeline.extract_metadata = lambda p: {"artist": "The Beatles", "title": "Yesterday"}
 
+        # Simulate the network round trip, so the benchmark doesn't depend on LRCLIB being up
+        def mock_fetch_lyrics(artist, title):
+            time.sleep(0.5)
+            return "[00:01.00] test"
+
+        original_fetch = pipeline.fetch_lyrics
+        pipeline.fetch_lyrics = mock_fetch_lyrics
+
         original_separate = pipeline.separate_vocals
         pipeline.separate_vocals = lambda m, d: m
         original_generate = pipeline.generate_video
@@ -46,6 +54,7 @@ def run_benchmark():
                 print(f"Speedup: {duration1 / (duration2 or 0.0001):.1f}x")
         finally:
             pipeline.extract_metadata = original_extract
+            pipeline.fetch_lyrics = original_fetch
             pipeline.separate_vocals = original_separate
             pipeline.generate_video = original_generate
 

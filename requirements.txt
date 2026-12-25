@@ -1,4 +1,6 @@
-demucs>=4.0
-requests>=2.28
-watchdog>=3.0
-mutagen>=1.47
+demucs==4.1.0
+# Demucs 4.1.0 imports numpy but doesn't declare it as a dependency
+numpy==2.5.5
+requests==2.34.2
+watchdog==7.1.1
+mutagen==1.48.1

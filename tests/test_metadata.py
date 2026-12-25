@@ -36,6 +36,14 @@ class TestMetadata(unittest.TestCase):
         self.assertEqual(result["title"], "dummy_song")
         self.assertNotIn("album", result)
 
+    @patch("metadata.EasyID3")
+    def test_extract_metadata_blank_tags(self, mock_easyid3):
+        mock_easyid3.return_value = {"artist": [""], "title": ["  "], "album": []}
+
+        result = extract_metadata(Path("dummy_song.mp3"))
+
+        self.assertEqual(result, {"artist": "Unknown", "title": "dummy_song"})
+
     @patch("metadata.logger.warning")
     @patch("metadata.EasyID3")
     def test_extract_metadata_exception(self, mock_easyid3, mock_logger_warning):

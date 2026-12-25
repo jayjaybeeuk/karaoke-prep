@@ -9,7 +9,7 @@ MP3 input / URL
        ↓
  metadata detection
        ↓
-   lyrics lookup (LRCLIB → fallbacks)
+   lyrics lookup (your .lrc → LRCLIB)
        ↓
   vocal removal (Demucs / Spleeter)
        ↓
@@ -20,8 +20,8 @@ MP3 input / URL
 
 ## How It Works
 
-1. **Drop MP3s** into the `/incoming` directory
-2. **Lyrics lookup** — queries [LRCLIB](https://lrclib.net/) for synced (timed) lyrics; falls back to Karaoke Mugen repos, user-provided `.lrc` files, or a manual sync editor
+1. **Drop MP3s** into the `/incoming` directory. Anything already there at startup is picked up too
+2. **Lyrics lookup** — uses `song.lrc` if you put one next to `song.mp3` (add it before the MP3), otherwise queries [LRCLIB](https://lrclib.net/) for synced (timed) lyrics. If neither has any, the video is rendered without lyrics
 3. **Vocal removal** — runs [Demucs](https://github.com/facebookresearch/demucs) (quality) or [Spleeter](https://github.com/deezer/spleeter) (speed) to isolate the instrumental track
 4. **Video rendering** — generates a karaoke `.mp4` with lyrics burned in via FFmpeg
 5. **Import** — places the generated video into the Karaoke Mugen media library for playback
@@ -30,8 +30,11 @@ MP3 input / URL
 
 ```yaml
 services:
+  # Placeholder: set this to a real Karaoke Mugen image, then start it with
+  # `docker compose --profile karaoke-mugen up`
   karaoke-mugen:
     image: karaoke-mugen-or-desktop-wrapper
+    profiles: ["karaoke-mugen"]
     volumes:
       - ./karaoke-data:/data
       - ./media:/media
@@ -39,7 +42,9 @@ services:
       - "1337:1337"
 
   karaoke-prep:
-    build: ./karaoke-prep
+    build: .
+    # Demucs depends on sphn, which has no prebuilt Linux ARM wheels
+    platform: linux/amd64
     volumes:
       - ./incoming:/incoming
       - ./media:/media
@@ -48,6 +53,8 @@ services:
       - LYRICS_PROVIDER=lrclib
       - STEM_ENGINE=demucs
       - GPU=false
+      # Keep the downloaded Demucs model when the container is recreated
+      - HF_HOME=/cache/huggingface
 ```
 
 > **Note:** Full Karaoke Mugen playback requires the desktop app connected to a display. The headless/server mode can manage playlists but cannot play karas. Dockerise the prep pipeline; run KM desktop on the TV machine.
@@ -56,9 +63,9 @@ services:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `LYRICS_PROVIDER` | `lrclib` | Primary lyrics source (`lrclib`, `local`) |
-| `STEM_ENGINE` | `demucs` | Vocal separation engine (`demucs`, `spleeter`) |
-| `GPU` | `false` | Enable GPU acceleration for stem separation |
+| `LYRICS_PROVIDER` | `lrclib` | Lyrics source: `lrclib`, or `local` to only use supplied `.lrc` files |
+| `STEM_ENGINE` | `demucs` | Vocal separation engine (`demucs`, or `spleeter` if you install it yourself) |
+| `GPU` | `false` | Let Demucs use a CUDA GPU if one is available |
 | `INCOMING_DIR` | `/incoming` | Watch directory for new MP3s |
 | `MEDIA_DIR` | `/media` | Output directory (Karaoke Mugen media mount) |
 | `CACHE_DIR` | `/cache` | Cache for intermediate files |
@@ -66,11 +73,14 @@ services:
 ## Output Per Song
 
 ```
-song.mp3              # Original
-instrumental.wav      # Vocals removed
-lyrics.lrc            # Synced lyrics (LRC format)
-karaoke.mp4           # Final video with burned-in lyrics
+/media/<Artist> - <Title>.mp4                                    # Final video with burned-in lyrics
+/cache/<Artist> - <Title>/lyrics.lrc                             # Synced lyrics (LRC format)
+/cache/<Artist> - <Title>/htdemucs/<mp3 name>/no_vocals.wav      # Vocals removed
 ```
+
+A song whose video already exists is skipped. To render it again, for example after adding a `.lrc`
+file, move the old `.mp4` out of `/media` and restart. If LRCLIB can't be reached, the song is
+reported as failed instead of being rendered without lyrics, and is retried at the next start.
 
 ## Feasibility Notes
 
@@ -92,6 +102,17 @@ karaoke.mp4           # Final video with burned-in lyrics
 
 ## Getting Started
 
+Needs Python 3.12 or newer, and an FFmpeg built with libass. Homebrew's `ffmpeg` doesn't include
+libass, so on macOS use `ffmpeg-full`:
+
+```bash
+brew install ffmpeg-full
+export PATH="$(brew --prefix ffmpeg-full)/bin:$PATH"
+```
+
+Spleeter is optional. It can't share an environment with the other dependencies because it needs
+Python 3.11 or older, so install its command separately and make sure `spleeter` is on your `PATH`.
+
 ```bash
 # Clone
 git clone https://github.com/jayjaybeeuk/karaoke-prep.git
@@ -100,8 +121,12 @@ cd karaoke-prep
 # Install dependencies
 pip install -r requirements.txt
 
-# Run the watcher
-python src/watcher.py
+# Run the watcher (the default directories are for Docker)
+INCOMING_DIR=incoming MEDIA_DIR=media CACHE_DIR=cache python src/watcher.py
+
+# Run the tests
+pip install -r requirements-dev.txt
+python -m pytest
 ```
 
 ## License
