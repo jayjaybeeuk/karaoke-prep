@@ -14,6 +14,7 @@ const video = $("video");
 
 let songs = [];
 let loaded = false;
+let modelReady = true;
 let lastResponse = "";
 let queue = loadQueue();
 let messageTimer;
@@ -38,7 +39,7 @@ async function refresh() {
   // Redrawing only when something changed leaves focus and text selection alone
   if (text === lastResponse) return;
   lastResponse = text;
-  songs = JSON.parse(text).songs;
+  ({ songs, modelReady } = JSON.parse(text));
   loaded = true;
   render();
 }
@@ -108,12 +109,11 @@ function pendingRow(song) {
       button("Try again", `Try ${song.title} again`, `retry:${song.name}`, () => retry(song)),
     ]);
   }
-  const isProcessing = song.status === STATUS.processing;
-  return row(
-    song,
-    isProcessing ? "Making the karaoke video. This can take a few minutes." : "Waiting its turn",
-    [],
-  );
+  if (song.status !== STATUS.processing) return row(song, "Waiting its turn", []);
+  const note = modelReady
+    ? "Making the karaoke video. This can take a few minutes."
+    : "Downloading the vocal removal model. This only happens once and needs the internet.";
+  return row(song, note, []);
 }
 
 function queueRow(song, index) {

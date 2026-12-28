@@ -28,6 +28,8 @@ class Progress:
     failed: dict[str, str] = field(default_factory=dict)
     # The version of each file that was last processed, so repeat events can be ignored
     handled: dict[str, tuple[int, int]] = field(default_factory=dict)
+    # Set when shutting down, so that no new song is started
+    stopping: bool = False
 
     def status_of(self, filename: str) -> Status:
         if filename == self.current:

@@ -22,6 +22,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from library import Library, Status
+from pipeline import model_is_downloaded
 
 logger = logging.getLogger(__name__)
 
@@ -86,7 +87,8 @@ def check_filename(filename: str) -> str:
 
 def create_app(library: Library, enqueue: Callable[[Path], None]) -> Starlette:
     def list_songs(request: Request) -> JSONResponse:
-        return JSONResponse({"songs": [song.to_json() for song in library.songs()]})
+        songs = [song.to_json() for song in library.songs()]
+        return JSONResponse({"songs": songs, "modelReady": model_is_downloaded()})
 
     def play_video(request: Request) -> FileResponse:
         song = library.find(request.path_params["name"])

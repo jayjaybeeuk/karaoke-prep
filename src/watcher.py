@@ -6,6 +6,7 @@ import queue
 import signal
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from watchdog.events import (
@@ -73,6 +74,8 @@ def process_queue(songs: queue.Queue, progress: Progress):
     """Process queued songs one at a time, forever."""
     while True:
         path = songs.get()
+        if progress.stopping:
+            return
         try:
             if progress.handled.get(path.name) == file_version(path):
                 continue
@@ -80,6 +83,8 @@ def process_queue(songs: queue.Queue, progress: Progress):
             progress.failed.pop(path.name, None)
             progress.current = path.name
             wait_until_settled(path)
+            if progress.stopping:
+                return
             progress.handled[path.name] = file_version(path)
             process_song(path)
         except Exception as e:
@@ -108,22 +113,11 @@ def start_web_server(library: Library, enqueue) -> WebServer:
     return server
 
 
-def main():
-    logging.basicConfig(
-        level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
-    )
-    try:
-        check_environment()
-    except RuntimeError as e:
-        raise SystemExit(f"Cannot start: {e}") from e
-
+def start() -> tuple[WebServer, Callable[[], None]]:
+    """Start watching and serving. Returns the web server and a function that stops both."""
+    check_environment()
     incoming = Path(INCOMING_DIR)
     incoming.mkdir(parents=True, exist_ok=True)
-
-    # `docker stop` sends SIGTERM, which Python ignores by default when running as PID 1
-    stop = threading.Event()
-    signal.signal(signal.SIGTERM, lambda *_: stop.set())
-    signal.signal(signal.SIGINT, lambda *_: stop.set())
 
     songs = queue.Queue()
     progress = Progress()
@@ -144,13 +138,34 @@ def main():
     # place once complete, so abandoning one is safe.
     threading.Thread(target=process_queue, args=(songs, progress), daemon=True).start()
 
+    def shut_down():
+        progress.stopping = True
+        server.stop()
+        observer.stop()
+        observer.join()
+
+    return server, shut_down
+
+
+def main():
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+    )
+    # `docker stop` sends SIGTERM, which Python ignores by default when running as PID 1
+    stop = threading.Event()
+    signal.signal(signal.SIGTERM, lambda *_: stop.set())
+    signal.signal(signal.SIGINT, lambda *_: stop.set())
+
+    try:
+        _, shut_down = start()
+    except RuntimeError as e:
+        raise SystemExit(f"Cannot start: {e}") from e
+
     # Wait in short steps: on Windows, Ctrl+C can't interrupt a wait that has no timeout
     while not stop.wait(1):
         pass
     logger.info("Shutting down")
-    server.stop()
-    observer.stop()
-    observer.join()
+    shut_down()
 
 
 if __name__ == "__main__":

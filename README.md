@@ -1,6 +1,7 @@
 # Karaoke Prep
 
-**New here?** Jump to the steps for [PC](#pc-windows-10-or-11) or [Mac](#mac-apple-silicon-m1-or-newer).
+**New here?** Try the [desktop app](#desktop-app), or follow the steps for [PC](#pc-windows-10-or-11) or
+[Mac](#mac-apple-silicon-m1-or-newer).
 
 A sidecar pipeline service that turns any MP3 into a karaoke-ready video — vocal removal, synced lyrics lookup, and video generation — designed to feed into [Karaoke Mugen](https://mugen.karaokes.moe/).
 
@@ -25,6 +26,47 @@ The songs in these screenshots are made-up demo tracks.
   remove `127.0.0.1:` from the port in `docker-compose.yml`), then open
   `http://<this computer's IP address>:8080`. There is no password, so only do this on a network
   you trust.
+
+## Desktop App
+
+Karaoke Prep as an ordinary application, with nothing else to install: Python, FFmpeg and the web
+interface are inside it. It runs on Apple Silicon Macs (M1 or newer) and on Windows 10 or 11.
+
+**Get it:** open the repository's **Actions** tab, choose **Desktop app**, open the latest successful
+run and download the file for your computer under **Artifacts**. You need to be signed in to GitHub,
+and builds are kept for 14 days. Unzip it. On a Mac, drag **Karaoke Prep** to Applications. On
+Windows, keep the whole folder together and run **Karaoke Prep.exe** inside it.
+
+**The first time you open it**, your computer warns you, because the app isn't signed. Only carry on
+with a copy you downloaded from this repository or built yourself. On a work computer, ask your IT
+team first.
+
+- **Mac:** after the warning, open **System Settings > Privacy & Security** and click **Open Anyway**.
+- **Windows:** in the "Windows protected your PC" box, click **More info**, then **Run anyway**.
+
+**Using it:** add MP3s with **Add songs**. Close the window to quit, which also stops any song being
+made. The first song needs the internet, to download the vocal removal model (about 160 MB).
+
+Your songs, videos and a log (`app.log`) are in a **Karaoke Prep** folder inside your **Music**
+folder. To use a different folder, set `KARAOKE_HOME`.
+
+### Building it yourself
+
+With the [setup for your computer](#easy-start) done, run this from the project folder (on Windows,
+use `.venv\Scripts\` in place of `.venv/bin/`):
+
+```bash
+.venv/bin/python -m pip install -r requirements-app.txt
+.venv/bin/pyinstaller packaging/karaoke-prep.spec
+.venv/bin/python packaging/check_build.py
+```
+
+The app appears in `dist/`. Each system can only build its own version.
+
+The app includes an FFmpeg that is covered by the GPL. If you share a build, check what that license
+asks of you first: see [the notices](packaging/licenses/THIRD-PARTY-NOTICES.md).
+
+Docker is still the way to run Karaoke Prep on a server, or on an Intel Mac.
 
 ## Architecture
 
