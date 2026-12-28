@@ -16,11 +16,15 @@ from watchdog.events import (
 )
 from watchdog.observers import Observer
 
-from pipeline import check_environment, process_song
+from library import Library, Progress, describe_error, file_version
+from pipeline import CACHE_DIR, MEDIA_DIR, check_environment, process_song
+from web import WebServer, create_app
 
 logger = logging.getLogger(__name__)
 
 INCOMING_DIR = os.environ.get("INCOMING_DIR", "/incoming")
+WEB_HOST = os.environ.get("WEB_HOST", "127.0.0.1").strip()
+WEB_PORT = os.environ.get("WEB_PORT", "8080").strip()
 
 # Events that can't mean a song has arrived or changed
 IGNORED_EVENTS = (EVENT_TYPE_DELETED, EVENT_TYPE_OPENED, EVENT_TYPE_CLOSED_NO_WRITE)
@@ -50,11 +54,6 @@ class MP3Handler(FileSystemEventHandler):
             self.songs.put(path)
 
 
-def file_version(path: Path) -> tuple[int, int]:
-    stat = path.stat()
-    return stat.st_size, stat.st_mtime_ns
-
-
 def wait_until_settled(path: Path, settle_seconds: float = SETTLE_SECONDS):
     """Block until the file stops changing, so a half-copied MP3 is never processed."""
     previous = None
@@ -70,27 +69,43 @@ def wait_until_settled(path: Path, settle_seconds: float = SETTLE_SECONDS):
         time.sleep(settle_seconds)
 
 
-def process_queue(songs: queue.Queue):
+def process_queue(songs: queue.Queue, progress: Progress):
     """Process queued songs one at a time, forever."""
-    handled: dict[Path, tuple[int, int]] = {}
     while True:
         path = songs.get()
         try:
-            if handled.get(path) == file_version(path):
+            if progress.handled.get(path.name) == file_version(path):
                 continue
             logger.info("New file detected: %s", path)
+            progress.failed.pop(path.name, None)
+            progress.current = path.name
             wait_until_settled(path)
-            handled[path] = file_version(path)
+            progress.handled[path.name] = file_version(path)
             process_song(path)
-        except FileNotFoundError as e:
-            if path.exists():
-                logger.exception("Error processing %s", path)
-            else:
+        except Exception as e:
+            if isinstance(e, FileNotFoundError) and not path.exists():
                 logger.warning("Skipping %s: %s", path, e.strerror)
-        except Exception:
-            logger.exception("Error processing %s", path)
+            else:
+                logger.exception("Error processing %s", path)
+                progress.failed[path.name] = describe_error(e)
         finally:
+            progress.current = None
             songs.task_done()
+
+
+def start_web_server(library: Library, enqueue) -> WebServer:
+    try:
+        server = WebServer(create_app(library, enqueue), WEB_HOST, int(WEB_PORT))
+    except (OSError, OverflowError, ValueError) as e:
+        raise SystemExit(
+            f"Cannot start: the web interface can't use {WEB_HOST}:{WEB_PORT} ({e}). "
+            "Set WEB_PORT to a different port."
+        ) from e
+    server.start()
+    # Not "localhost", which can mean IPv6 and so reach a different program on the same port
+    host = "127.0.0.1" if WEB_HOST == "0.0.0.0" else WEB_HOST
+    logger.info("Choose songs at http://%s:%s", host, server.port)
+    return server
 
 
 def main():
@@ -111,7 +126,9 @@ def main():
     signal.signal(signal.SIGINT, lambda *_: stop.set())
 
     songs = queue.Queue()
+    progress = Progress()
     handler = MP3Handler(songs)
+    server = start_web_server(Library(incoming, MEDIA_DIR, CACHE_DIR, progress), handler.enqueue)
     observer = Observer()
     observer.schedule(handler, INCOMING_DIR, recursive=False)
     observer.start()
@@ -125,12 +142,13 @@ def main():
 
     # Daemon, so shutdown doesn't wait for a song in progress. Outputs are only moved into
     # place once complete, so abandoning one is safe.
-    threading.Thread(target=process_queue, args=(songs,), daemon=True).start()
+    threading.Thread(target=process_queue, args=(songs, progress), daemon=True).start()
 
     # Wait in short steps: on Windows, Ctrl+C can't interrupt a wait that has no timeout
     while not stop.wait(1):
         pass
     logger.info("Shutting down")
+    server.stop()
     observer.stop()
     observer.join()
 
