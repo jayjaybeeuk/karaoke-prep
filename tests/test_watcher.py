@@ -129,3 +129,12 @@ def test_failures_are_reported_and_can_be_retried(tmp_path, monkeypatch):
     songs.join()
     assert seen == ["song.mp3", "song.mp3"]
     assert progress.failed == {}
+
+
+def test_no_song_is_started_while_shutting_down(tmp_path, monkeypatch):
+    monkeypatch.setattr(watcher, "process_song", lambda path: pytest.fail("started a song"))
+    song = tmp_path / "song.mp3"
+    song.touch()
+    songs = queue.Queue()
+    songs.put(song)
+    watcher.process_queue(songs, Progress(stopping=True))  # Returns, rather than waiting

@@ -27,6 +27,13 @@ GPU = os.environ.get("GPU", "false").strip().lower() in ("1", "true", "yes", "on
 STEM_ENGINES = ("demucs", "spleeter")
 LYRICS_PROVIDERS = ("lrclib", "local")
 
+# The desktop app has no console, so on Windows each child process would open one
+NO_WINDOW = (
+    {"creationflags": subprocess.CREATE_NO_WINDOW}
+    if sys.platform == "win32" and getattr(sys, "frozen", False)
+    else {}
+)
+
 # Leaves room for an extension or temp prefix within the usual 255-byte filename limit.
 MAX_NAME_BYTES = 200
 
@@ -64,7 +71,11 @@ def check_environment():
     if not shutil.which("ffmpeg"):
         raise RuntimeError("ffmpeg is not installed")
     filters = subprocess.run(
-        ["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True, check=True
+        ["ffmpeg", "-hide_banner", "-filters"],
+        capture_output=True,
+        text=True,
+        check=True,
+        **NO_WINDOW,
     ).stdout
     if not re.search(r"^\s*\S+\s+ass\s", filters, re.MULTILINE):
         raise RuntimeError("ffmpeg was built without libass, so it cannot render lyrics")
@@ -162,6 +173,23 @@ def _cached_instrumental(song_cache: Path) -> Path | None:
     return cached
 
 
+def model_is_downloaded() -> bool:
+    """Whether the vocal removal model is here, or has to be downloaded for the first song."""
+    if STEM_ENGINE != "demucs":
+        return True
+    from huggingface_hub.constants import HF_HUB_CACHE
+
+    model = Path(HF_HUB_CACHE, "models--adefossez--HTDemucs")
+    return any(model.glob("snapshots/*/*.safetensors"))
+
+
+def _demucs_command() -> list[str]:
+    # In the desktop app, sys.executable is the app itself (see app.py)
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "--demucs"]
+    return [sys.executable, "-m", "demucs"]
+
+
 def separate_vocals(mp3_path: Path, output_dir: Path) -> Path:
     """Run stem separation and return path to instrumental."""
     # Separate into a temp directory and move the result into place once it is complete, so
@@ -170,9 +198,7 @@ def separate_vocals(mp3_path: Path, output_dir: Path) -> Path:
         if STEM_ENGINE == "demucs":
             result = Path("htdemucs") / mp3_path.stem / "no_vocals.wav"
             cmd = [
-                sys.executable,
-                "-m",
-                "demucs",
+                *_demucs_command(),
                 "-n",
                 "htdemucs",
                 "--two-stems",
@@ -192,7 +218,7 @@ def separate_vocals(mp3_path: Path, output_dir: Path) -> Path:
             result = Path(mp3_path.stem) / "accompaniment.wav"
             cmd = ["spleeter", "separate", "-o", tmp, "-p", "spleeter:2stems", str(mp3_path)]
 
-        subprocess.run(cmd, check=True)
+        subprocess.run(cmd, check=True, **NO_WINDOW)
 
         final = output_dir / result
         final.parent.mkdir(parents=True, exist_ok=True)
@@ -286,7 +312,7 @@ def generate_video(audio_path: Path, lrc_path: Path, output_path: Path):
         ]
     )
     try:
-        subprocess.run(cmd, check=True)
+        subprocess.run(cmd, check=True, **NO_WINDOW)
         os.replace(partial_path, output_path)
     finally:
         partial_path.unlink(missing_ok=True)
