@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#111b63" />
+    <title>Karaoke Prep</title>
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="style.css" />
+    <script src="app.js" type="module"></script>
+  </head>
+  <body>
+    <header>
+      <h1>Karaoke Prep</h1>
+      <input
+        id="search"
+        type="search"
+        placeholder="Search songs or artists"
+        aria-label="Search songs or artists"
+        autocomplete="off"
+      />
+      <button id="add" type="button">Add songs</button>
+      <input id="files" type="file" accept=".mp3,.lrc" multiple hidden />
+    </header>
+
+    <p id="message" role="status" hidden></p>
+
+    <main>
+      <aside id="stage" aria-label="Player">
+        <div id="screen">
+          <video id="video" controls playsinline hidden></video>
+          <p id="screen-empty">Pick a song to sing</p>
+        </div>
+        <div id="now" hidden>
+          <h2 id="now-title"></h2>
+          <p id="now-artist"></p>
+        </div>
+        <section id="up-next" aria-labelledby="up-next-heading">
+          <div class="heading">
+            <h2 id="up-next-heading">Up next</h2>
+            <button id="skip" type="button" hidden></button>
+          </div>
+          <ol id="queue"></ol>
+          <p id="queue-empty">Songs you queue play one after another.</p>
+        </section>
+      </aside>
+
+      <div id="book">
+        <section id="pending" aria-labelledby="pending-heading" hidden>
+          <h2 id="pending-heading">Getting ready</h2>
+          <ul id="pending-songs"></ul>
+        </section>
+        <section aria-labelledby="songs-heading">
+          <h2 id="songs-heading">Songs</h2>
+          <ul id="songs"></ul>
+          <p id="songs-empty" hidden></p>
+        </section>
+      </div>
+    </main>
+
+    <div id="drop" hidden><p>Drop MP3s to add them</p></div>
+  </body>
+</html>

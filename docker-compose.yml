@@ -14,6 +14,9 @@ services:
     build: .
     # Demucs depends on sphn, which has no prebuilt Linux ARM wheels
     platform: linux/amd64
+    ports:
+      # The web interface. Remove "127.0.0.1:" to use it from other devices on your network
+      - "127.0.0.1:8080:8080"
     volumes:
       - ./incoming:/incoming
       - ./media:/media

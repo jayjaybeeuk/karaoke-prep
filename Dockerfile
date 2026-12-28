@@ -13,4 +13,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY src/ ./src/
 
+# The web interface. It has no password, so only publish this port to people you trust
+ENV WEB_HOST=0.0.0.0
+EXPOSE 8080
+
 CMD ["python", "src/watcher.py"]

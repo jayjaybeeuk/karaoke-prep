@@ -4,6 +4,28 @@
 
 A sidecar pipeline service that turns any MP3 into a karaoke-ready video — vocal removal, synced lyrics lookup, and video generation — designed to feed into [Karaoke Mugen](https://mugen.karaokes.moe/).
 
+## Web Interface
+
+Pick songs in your browser: search, sing straight away or queue several, and add your own MP3s with
+**Add songs** (or drag them onto the page). Only add music you have the right to use, such as MP3s
+you bought. When Karaoke Prep is running, open <http://127.0.0.1:8080>.
+
+![A song playing with its lyrics, two songs queued, and the song list](docs/screenshots/singing.png)
+
+![Songs being prepared: one in progress, one waiting and one that failed](docs/screenshots/preparing.png)
+
+<img src="docs/screenshots/phone.png" alt="The song list on a phone" width="300">
+
+The songs in these screenshots are made-up demo tracks.
+
+- **Sing** plays a song now. **Queue** adds it to **Up next**, which plays in order.
+- Lyrics files work here too: choose the `.lrc` together with its MP3, giving both the same name.
+- The queue is kept in the browser you are using, so each device has its own.
+- To use it from a phone or another computer on your network, set `WEB_HOST=0.0.0.0` (with Docker,
+  remove `127.0.0.1:` from the port in `docker-compose.yml`), then open
+  `http://<this computer's IP address>:8080`. There is no password, so only do this on a network
+  you trust.
+
 ## Architecture
 
 ```
@@ -22,7 +44,7 @@ MP3 input / URL
 
 ## How It Works
 
-1. **Drop MP3s** into the `/incoming` directory. Anything already there at startup is picked up too
+1. **Add MP3s** from the web interface, or drop them into the `/incoming` directory. Anything already there at startup is picked up too
 2. **Lyrics lookup** — uses `song.lrc` if you put one next to `song.mp3` (add it before the MP3), otherwise queries [LRCLIB](https://lrclib.net/) for synced (timed) lyrics. If neither has any, the video is rendered without lyrics
 3. **Vocal removal** — runs [Demucs](https://github.com/facebookresearch/demucs) (quality) or [Spleeter](https://github.com/deezer/spleeter) (speed) to isolate the instrumental track
 4. **Video rendering** — generates a karaoke `.mp4` with lyrics burned in via FFmpeg
@@ -47,6 +69,8 @@ services:
     build: .
     # Demucs depends on sphn, which has no prebuilt Linux ARM wheels
     platform: linux/amd64
+    ports:
+      - "127.0.0.1:8080:8080"
     volumes:
       - ./incoming:/incoming
       - ./media:/media
@@ -67,6 +91,8 @@ services:
 |----------|---------|-------------|
 | `LYRICS_PROVIDER` | `lrclib` | Lyrics source: `lrclib`, or `local` to only use supplied `.lrc` files |
 | `STEM_ENGINE` | `demucs` | Vocal separation engine (`demucs`, or `spleeter` if you install it yourself) |
+| `WEB_PORT` | `8080` | Port for the web interface |
+| `WEB_HOST` | `127.0.0.1` | Who can reach the web interface: `0.0.0.0` for your whole network (the Docker image's default) |
 | `GPU` | `false` | Let Demucs use a CUDA GPU if one is available |
 | `INCOMING_DIR` | `/incoming` | Watch directory for new MP3s |
 | `MEDIA_DIR` | `/media` | Output directory (Karaoke Mugen media mount) |
@@ -173,17 +199,20 @@ can't install Demucs directly, so use [Docker](#docker-compose) instead.
 ### Make your first video
 
 1. Wait for the message `Watching incoming for new MP3s...`
-2. Copy an MP3 into the `incoming` folder inside `karaoke-prep`. If you have a `.lrc` lyrics file
-   for it, give it the same name as the MP3 and copy it in first.
-3. Wait for `Done:`. The first song takes longer because the vocal removal model has to download.
-4. Your video is in the `media` folder.
+2. Open <http://127.0.0.1:8080> in your browser.
+3. Click **Add songs** and choose an MP3. If you have a `.lrc` lyrics file for it, give it the same
+   name as the MP3 and choose both.
+4. Wait for the song to move from **Getting ready** to **Songs**, then click **Sing**. The first
+   song takes longer because the vocal removal model has to download.
 
-Press **Ctrl+C** to stop. To use it again, repeat step 4 for your computer.
+The videos are also saved in the `media` folder. Press **Ctrl+C** to stop. To use it again, repeat
+step 4 for your computer.
 
 ### If something goes wrong
 
 | Message | What to do |
 |---------|------------|
+| `the web interface can't use 127.0.0.1:8080` | Something else is using the port. Set `WEB_PORT` to another number, such as `8090` |
 | `ffmpeg is not installed` | Open a new terminal window. If it still appears, repeat step 1 |
 | `ffmpeg was built without libass` | On a Mac, run the `export PATH` line from step 4 first |
 | `LRCLIB lookup failed` | Check your internet connection, then stop and start it again to retry |

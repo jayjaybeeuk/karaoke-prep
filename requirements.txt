@@ -4,3 +4,5 @@ numpy==2.5.5
 requests==2.34.2
 watchdog==7.1.1
 mutagen==1.48.1
+starlette==1.11.2
+uvicorn==0.58.0

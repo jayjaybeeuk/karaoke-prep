@@ -88,6 +88,8 @@ jobs:
           done
           docker compose logs
           test -f "$video"
+          curl -fsS http://127.0.0.1:8080/ | grep -q "Karaoke Prep"
+          curl -fsS http://127.0.0.1:8080/api/songs | grep -q '"status":"ready"'
       - name: Check the video
         run: |
           docker compose exec -T karaoke-prep sh -euc '

@@ -1,0 +1,313 @@
+:root {
+  color-scheme: dark;
+  --screen: #111b63;
+  --panel: #1b2880;
+  --line: #3a4aa8;
+  --text: #fff;
+  --muted: #bcc6f0;
+  --sung: #ffd91a;
+  --problem: #ffb3bf;
+  --radius: 8px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  background: var(--screen);
+  color: var(--text);
+  font: 1rem/1.4 "Avenir Next", "Segoe UI", system-ui, sans-serif;
+}
+
+h1,
+h2,
+p,
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+}
+
+ul,
+ol {
+  list-style: none;
+}
+
+h2 {
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: transparent;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+button:hover {
+  border-color: var(--text);
+}
+
+button.primary {
+  border-color: var(--sung);
+  background: var(--sung);
+  color: var(--screen);
+}
+
+button.primary:hover {
+  border-color: var(--text);
+  background: var(--text);
+}
+
+:focus-visible {
+  outline: 3px solid var(--sung);
+  outline-offset: 2px;
+}
+
+header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px 32px;
+  padding: 20px 32px;
+  border-bottom: 1px solid var(--line);
+}
+
+h1 {
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+#search {
+  width: 100%;
+  height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+#search::placeholder {
+  color: var(--muted);
+}
+
+#message {
+  padding: 12px 32px;
+  background: var(--panel);
+  white-space: pre-line;
+}
+
+#message.problem {
+  color: var(--problem);
+}
+
+main {
+  display: grid;
+  grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
+  align-items: start;
+  gap: 40px;
+  max-width: 1600px;
+  margin: 0 auto;
+  padding: 32px;
+}
+
+#stage {
+  position: sticky;
+  top: 0;
+  max-height: 100vh;
+  margin: -32px 0;
+  padding: 32px 4px;
+  overflow-y: auto;
+}
+
+#screen {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: #000;
+}
+
+#video {
+  width: 100%;
+  height: 100%;
+}
+
+#screen-empty {
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+#now {
+  margin-top: 16px;
+}
+
+/* Fills with colour as the song plays, like the lyrics on a karaoke screen */
+#now-title {
+  --sung-so-far: 0%;
+  display: inline;
+  background: linear-gradient(
+    90deg,
+    var(--sung) var(--sung-so-far),
+    var(--text) var(--sung-so-far)
+  );
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  font-size: 2rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+#now-artist,
+.artist,
+#queue-empty,
+#songs-empty {
+  color: var(--muted);
+}
+
+#up-next {
+  margin-top: 28px;
+}
+
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+}
+
+#pending {
+  margin-bottom: 36px;
+}
+
+#book h2 {
+  padding-bottom: 8px;
+}
+
+li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 68px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+li .song {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.title {
+  font-weight: 700;
+}
+
+.playing .title {
+  color: var(--sung);
+}
+
+.note {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.failed .note {
+  color: var(--problem);
+}
+
+.processing .note::before {
+  content: "";
+  display: inline-block;
+  width: 0.6em;
+  height: 0.6em;
+  margin-right: 0.5em;
+  border-radius: 50%;
+  background: var(--sung);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .processing .note::before {
+    animation: none;
+  }
+}
+
+#drop {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border: 4px solid var(--sung);
+  background: rgb(17 27 99 / 92%);
+  font-size: 2rem;
+  font-weight: 800;
+  pointer-events: none;
+}
+
+@media (max-width: 900px) {
+  header {
+    grid-template-columns: 1fr auto;
+    padding: 16px;
+  }
+
+  #search {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  #message {
+    padding: 12px 16px;
+  }
+
+  main {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+    padding: 16px;
+  }
+
+  #stage {
+    position: static;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+  }
+
+  /* Until something is chosen, go straight to the songs */
+  #stage.idle {
+    display: none;
+  }
+
+  #now-title {
+    font-size: 1.5rem;
+  }
+}

@@ -19,6 +19,7 @@ from watchdog.events import (
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../src")))
 
 import watcher  # noqa: E402
+from library import Progress  # noqa: E402
 
 
 @pytest.mark.parametrize(
@@ -76,7 +77,7 @@ def test_one_bad_song_does_not_stop_the_queue(tmp_path, monkeypatch):
             (tmp_path / name).touch()
         songs.put(tmp_path / name)
 
-    threading.Thread(target=watcher.process_queue, args=(songs,), daemon=True).start()
+    threading.Thread(target=watcher.process_queue, args=(songs, Progress()), daemon=True).start()
     songs.join()
     assert processed == ["good.mp3"]
 
@@ -92,7 +93,7 @@ def test_repeat_events_do_not_reprocess_a_song_unless_it_changed(tmp_path, monke
     monkeypatch.setattr(watcher, "wait_until_settled", lambda path: None)
     song = tmp_path / "song.mp3"
     songs = queue.Queue()
-    threading.Thread(target=watcher.process_queue, args=(songs,), daemon=True).start()
+    threading.Thread(target=watcher.process_queue, args=(songs, Progress()), daemon=True).start()
 
     for content in ("first", "second one"):
         song.write_text(content)
@@ -100,3 +101,31 @@ def test_repeat_events_do_not_reprocess_a_song_unless_it_changed(tmp_path, monke
             songs.put(song)
         songs.join()
     assert processed == ["first", "second one"]
+
+
+def test_failures_are_reported_and_can_be_retried(tmp_path, monkeypatch):
+    seen = []
+    progress = Progress()
+
+    def process(path):
+        seen.append(progress.current)
+        if len(seen) == 1:
+            raise ValueError("boom")
+
+    monkeypatch.setattr(watcher, "process_song", process)
+    monkeypatch.setattr(watcher, "wait_until_settled", lambda path: None)
+    song = tmp_path / "song.mp3"
+    song.touch()
+    songs = queue.Queue()
+    threading.Thread(target=watcher.process_queue, args=(songs, progress), daemon=True).start()
+
+    songs.put(song)
+    songs.join()
+    assert list(progress.failed) == ["song.mp3"]
+    assert progress.current is None
+
+    progress.forget("song.mp3")
+    songs.put(song)
+    songs.join()
+    assert seen == ["song.mp3", "song.mp3"]
+    assert progress.failed == {}
